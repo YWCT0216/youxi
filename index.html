@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>你演我猜</title>
+
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+body{
+  background:#111;color:#fff;
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC";
+  overflow:hidden;
+}
+.page{
+  display:none;
+  width:100vw;height:100vh;
+  text-align:center;padding:20px;
+}
+.page.active{
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+  align-items:center;
+}
+button{
+  padding:14px 20px;margin:10px;
+  font-size:18px;border:none;
+  border-radius:12px;
+}
+.btn-main{background:#4caf50;color:#fff;}
+.btn-sub{background:#333;color:#fff;}
+.word{font-size:64px;font-weight:bold;margin:20px 0;}
+.timer{font-size:22px;margin-bottom:20px;}
+.hint{position:absolute;bottom:20px;font-size:14px;opacity:.7;}
+</style>
+</head>
+
+<body>
+
+<div class="page active" id="home">
+  <h1>🎭 你演我猜</h1>
+  <p style="opacity:.7;margin:10px 0;">横屏 · 翻转 · 聚会神器</p >
+  <button class="btn-main" onclick="requestMotion()">开始并授权</button>
+</div>
+
+<div class="page" id="settings">
+  <h2>时间</h2>
+  <button onclick="setTime(60)">1 分钟</button>
+  <button onclick="setTime(90)">1 分半</button>
+  <button onclick="setTime(120)">2 分钟</button>
+
+  <h2 style="margin-top:20px;">模式</h2>
+  <button onclick="setMode('normal')">经典</button>
+  <button onclick="setMode('limit')">限制跳过</button>
+  <button onclick="setMode('hell')">地狱</button>
+
+  <button class="btn-main" style="margin-top:20px;" onclick="startReady()">开始游戏</button>
+</div>
+
+<div class="page" id="ready">
+  <h2>请将手机横屏</h2>
+  <p style="margin:10px 0;">屏幕对着其他人<br>你不能偷看 👀</p >
+  <h1 id="countdown">3</h1>
+</div>
+
+<div class="page" id="game">
+  <div class="timer" id="timeText"></div>
+  <div class="word" id="word"></div>
+  <div class="hint">⬇ 向下翻 = 猜对　⬆ 向上翻 = 跳过</div>
+</div>
+
+<div class="page" id="result">
+  <h1>🎉 时间到</h1>
+  <p id="resultText"></p >
+  <button class="btn-main" onclick="location.reload()">再来一局</button>
+</div>
+
+<script>
+/* ================= 数据 ================= */
+var WORDS=[
+  "破防了","社死","YYDS","内卷","躺平",
+  "画蛇添足","对牛弹琴","一举两得",
+  "下班了","加班","快递到了","迟到"
+];
+
+var totalTime=90;
+var mode="normal";
+var score=0,skip=0,skipLimit=3;
+var lastTrigger=0,timer=null;
+var gameRunning=false;
+
+/* ================= 工具 ================= */
+function show(id){
+  var pages=document.querySelectorAll(".page");
+  for(var i=0;i<pages.length;i++) pages[i].classList.remove("active");
+  document.getElementById(id).classList.add("active");
+}
+function setTime(t){ totalTime=t; }
+function setMode(m){ mode=m; }
+
+/* ================= iOS 授权 ================= */
+function requestMotion(){
+  if(typeof DeviceOrientationEvent!=="undefined" &&
+     typeof DeviceOrientationEvent.requestPermission==="function"){
+    DeviceOrientationEvent.requestPermission().then(function(res){
+      if(res==="granted"){ show("settings"); }
+      else{ alert("需要允许访问方向与动作传感器"); }
+    }).catch(function(){
+      alert("授权失败，请刷新重试");
+    });
+  }else{
+    show("settings");
+  }
+}
+
+/* ================= 游戏流程 ================= */
+function startReady(){
+  show("ready");
+  var c=3;
+  document.getElementById("countdown").innerText=c;
+  var cd=setInterval(function(){
+    c--;
+    document.getElementById("countdown").innerText=c>0?c:"GO!";
+    if(c<0){ clearInterval(cd); startGame(); }
+  },1000);
+}
+
+function startGame(){
+  gameRunning=true;
+  show("game");
+  nextWord();
+  updateTime();
+  timer=setInterval(function(){
+    totalTime--;
+    updateTime();
+    if(totalTime<=0) endGame();
+  },1000);
+}
+
+function updateTime(){
+  var m=Math.floor(totalTime/60);
+  var s=("0"+(totalTime%60)).slice(-2);
+  document.getElementById("timeText").innerText="剩余时间 "+m+":"+s;
+}
+
+function nextWord(){
+  document.getElementById("word").innerText=
+    WORDS[Math.floor(Math.random()*WORDS.length)];
+}
+
+/* ================= 翻转识别（稳定版） ================= */
+window.addEventListener("deviceorientation",function(e){
+  if(!gameRunning) return;
+  if(typeof e.beta!=="number") return;
+
+  var now=Date.now();
+  if(now-lastTrigger<800) return;
+
+  var beta=e.beta;
+
+  if(beta>60){
+    score++;
+    if(navigator && typeof navigator.vibrate==="function"){
+      navigator.vibrate(100);
+    }
+    lastTrigger=now;
+    nextWord();
+  }else if(beta<-60){
+    if(mode==="limit" && skip>=skipLimit) return;
+    if(mode==="hell") score--;
+    skip++;
+    if(navigator && typeof navigator.vibrate==="function"){
+      navigator.vibrate(50);
+    }
+    lastTrigger=now;
+    nextWord();
+  }
+});
+
+/* ================= 结束 ================= */
+function endGame(){
+  gameRunning=false;
+  clearInterval(timer);
+  show("result");
+  document.getElementById("resultText").innerText=
+    "猜对 "+score+" 个 ｜ 跳过 "+skip+" 个";
+}
+</script>
+
+</body>
+</html>
